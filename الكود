@@ -1,0 +1,274 @@
+console.log("Cloud Honeypot JS running");
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, sendEmailVerification } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { getStorage, ref, uploadBytes, getDownloadURL, listAll } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
+import { getFirestore, collection, addDoc, query, orderBy, onSnapshot, serverTimestamp, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+// -------- Firebase Config --------
+const firebaseConfig = {
+  apiKey: "AIzaSyAQhIU82AAaZfj7F4vTP_hndU2WGd7cwsM",
+  authDomain: "cloud-honeypot-system-615c8.firebaseapp.com",
+  projectId: "cloud-honeypot-system-615c8",
+  storageBucket: "cloud-honeypot-system-615c8.appspot.com",
+  messagingSenderId: "342555752072",
+  appId: "1:342555752072:web:c252ebcd2955896b83113d",
+  measurementId: "G-NL9B8D267F"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const storage = getStorage(app);
+const db = getFirestore(app);
+
+// -------- Detect Page --------
+const currentPage = window.location.pathname.split("/").pop();
+
+// -------- Honeypot Visitor Logging --------
+async function logVisitor(){
+  try{
+    const res = await fetch("https://api.ipify.org?format=json");
+    const data = await res.json();
+
+    await addDoc(collection(db,"visitors"),{
+      ip: data.ip,
+      page: currentPage,
+      time: serverTimestamp(),
+      userAgent: navigator.userAgent
+    });
+  }catch(e){
+    console.log("Visitor log failed", e);
+  }
+}
+
+logVisitor();
+
+// -------- Function to log any attack --------
+async function logAttack(type, payload=null){
+  try{
+    const res = await fetch("https://api.ipify.org?format=json");
+    const data = await res.json();
+    await addDoc(collection(db,"attacks"),{
+      ip: data.ip,
+      type: type,
+      payload: payload,
+      page: currentPage,
+      time: serverTimestamp(),
+      userAgent: navigator.userAgent
+    });
+
+    // Show instant alert on page if exists
+    const attackAlert = document.getElementById("attackAlert");
+    if(attackAlert){
+      attackAlert.textContent = `New attack detected: ${type} - ${payload || ''}`;
+      setTimeout(()=> attackAlert.textContent="", 5000);
+    }
+  }catch(e){
+    console.log("Attack logging failed", e);
+  }
+}
+
+// -------- Honeypot Fake Links --------
+document.addEventListener("click", e=>{
+  if(e.target.matches(".honeypot-link")){
+    logAttack("Fake Admin Access", e.target.href);
+  }
+});
+
+// -------- Auth Page Logic --------
+if(currentPage === "auth.html"){  
+  const registerCard = document.getElementById('register');
+  const loginCard = document.getElementById('login');
+
+  document.getElementById('showLogin').addEventListener('click', e => {
+    e.preventDefault();
+    registerCard.style.display = 'none';
+    loginCard.style.display = 'block';
+  });
+
+  document.getElementById('showRegister').addEventListener('click', e => {
+    e.preventDefault();
+    registerCard.style.display = 'block';
+    loginCard.style.display = 'none';
+  });
+
+  // -------- Register --------
+  document.getElementById('registerBtn').addEventListener('click', async () => {
+    const email = document.getElementById('regEmail').value;
+    const pass = document.getElementById('regPass').value;
+
+    document.getElementById('regEmailError').textContent = "";
+    document.getElementById('regPassError').textContent = "";
+
+    try{
+      const userCredential = await createUserWithEmailAndPassword(auth, email, pass);
+      await sendEmailVerification(userCredential.user);
+      alert('User registered! Verification email sent.');
+      document.getElementById('regEmail').value = "";
+      document.getElementById('regPass').value = "";
+    }catch(err){
+      if(err.code.includes("auth/email-already-in-use")) document.getElementById('regEmailError').textContent = "Email already in use!";
+      else if(err.code.includes("auth/invalid-email")) document.getElementById('regEmailError').textContent = "Invalid email!";
+      else if(err.code.includes("auth/weak-password")) document.getElementById('regPassError').textContent = "Password should be at least 6 characters!";
+      else alert(err.message);
+    }
+  });
+
+  // -------- Login --------
+  document.getElementById('loginBtn').addEventListener('click', async () => {
+    const email = document.getElementById('logEmail').value;
+    const pass = document.getElementById('logPass').value;
+
+    document.getElementById('logEmailError').textContent = "";
+    document.getElementById('logPassError').textContent = "";
+
+    try{
+      await signInWithEmailAndPassword(auth, email, pass);
+      alert('Logged in!');
+      document.getElementById('logEmail').value = "";
+      document.getElementById('logPass').value = "";
+      window.location.href = "dashboard.html";
+    }catch(err){
+      await logAttack("Failed Login", email);
+
+      if(err.code.includes("auth/user-not-found"))
+        document.getElementById('logEmailError').textContent = "User not found!";
+      else if(err.code.includes("auth/wrong-password"))
+        document.getElementById('logPassError').textContent = "Wrong password!";
+      else alert(err.message);
+    }
+  });
+}
+
+// -------- Dashboard Logic --------
+if(currentPage === "dashboard.html"){
+  const userEmailSpan = document.getElementById('userEmail');
+  const dropZone = document.getElementById('dropZone');
+  const fileList = document.getElementById('fileList');
+  const attackList = document.getElementById('attackList');
+
+  onAuthStateChanged(auth, user => {
+    if(user){
+      userEmailSpan.textContent = user.email;
+      listFiles(user.email);
+      showAttacks();
+      showThreatAnalysis();
+    } else {
+      window.location.href = "auth.html";
+    }
+  });
+
+  // Logout
+  document.getElementById('logoutBtn').addEventListener('click', () => {
+    signOut(auth).then(() => window.location.href = "index.html");
+  });
+
+  // Drag & Drop upload
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+  dropZone.addEventListener('dragleave', e => { e.preventDefault(); dropZone.classList.remove('dragover'); });
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault(); dropZone.classList.remove('dragover');
+    uploadFiles(e.dataTransfer.files);
+  });
+
+  document.getElementById('uploadBtn').addEventListener('click', () => {
+    const files = document.getElementById('fileInput').files;
+    uploadFiles(files);
+  });
+
+  // -------- Upload Files --------
+  async function uploadFiles(files){
+    const user = auth.currentUser;
+    if(!user) return alert("Please log in first");
+
+    for(let file of files){
+      try{
+        const storageRef = ref(storage, `${user.email}/${file.name}`);
+        await uploadBytes(storageRef, file);
+
+        await logAttack("File Upload", file.name);
+
+        await addDoc(collection(db, "files"), {
+          userEmail: user.email,
+          fileName: file.name,
+          uploadTime: serverTimestamp()
+        });
+
+        console.log(`File uploaded: ${file.name}`);
+      }catch(err){
+        console.error("Upload failed:", err);
+        alert(`Failed to upload ${file.name}: ${err.message}`);
+      }
+    }
+
+    alert("All files uploaded!");
+    listFiles(user.email);
+  }
+
+  // -------- List Files --------
+  async function listFiles(email){
+    const listRef = ref(storage, `${email}/`);
+    const res = await listAll(listRef);
+    fileList.innerHTML = "";
+
+    for(let itemRef of res.items){
+      const url = await getDownloadURL(itemRef);
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = "_blank";
+      a.textContent = itemRef.name;
+      li.appendChild(a);
+
+      if(itemRef.name.match(/\.(jpg|jpeg|png|gif)$/i)){
+        const img = document.createElement('img');
+        img.src = url;
+        li.appendChild(img);
+      }
+      if(itemRef.name.match(/\.(mp4|webm|ogg)$/i)){
+        const vid = document.createElement('video');
+        vid.src = url;
+        vid.controls = true;
+        li.appendChild(vid);
+      }
+
+      fileList.appendChild(li);
+    }
+  }
+
+  // -------- Display attacks --------
+  async function showAttacks(){
+    if(!attackList) return;
+    const q = query(collection(db, "attacks"), orderBy("time", "desc"));
+    onSnapshot(q, snapshot => {
+      attackList.innerHTML = "<h3>Recent Honeypot Attacks</h3>";
+      snapshot.forEach(doc => {
+        const data = doc.data();
+        attackList.innerHTML += `<p>${data.time?.toDate()} - ${data.type} - ${data.payload || ''} - ${data.ip}</p>`;
+      });
+    });
+  }
+
+  // -------- Threat Analysis --------
+  async function showThreatAnalysis(){
+    const analysisDiv = document.getElementById("threatAnalysis");
+    if(!analysisDiv) return;
+
+    const attacksSnapshot = await getDocs(collection(db,"attacks"));
+    let typeCount = {}, ipCount = {};
+
+    attacksSnapshot.forEach(doc=>{
+      const data = doc.data();
+      typeCount[data.type] = (typeCount[data.type] || 0) + 1;
+      ipCount[data.ip] = (ipCount[data.ip] || 0) + 1;
+    });
+
+    let html = "<h3>Threat Analysis</h3><ul>";
+    for(let t in typeCount) html += `<li>${t}: ${typeCount[t]}</li>`;
+    html += "</ul><h4>Top IPs:</h4><ul>";
+    for(let ip in ipCount) html += `<li>${ip}: ${ipCount[ip]}</li>`;
+    html += "</ul>";
+
+    analysisDiv.innerHTML = html;
+  }
+}
