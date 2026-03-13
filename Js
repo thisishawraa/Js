@@ -1,274 +1,428 @@
-console.log("Cloud Honeypot JS running");
-
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, sendEmailVerification } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
-import { getStorage, ref, uploadBytes, getDownloadURL, listAll } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
-import { getFirestore, collection, addDoc, query, orderBy, onSnapshot, serverTimestamp, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-
-// -------- Firebase Config --------
-const firebaseConfig = {
-  apiKey: "AIzaSyAQhIU82AAaZfj7F4vTP_hndU2WGd7cwsM",
-  authDomain: "cloud-honeypot-system-615c8.firebaseapp.com",
-  projectId: "cloud-honeypot-system-615c8",
-  storageBucket: "cloud-honeypot-system-615c8.appspot.com",
-  messagingSenderId: "342555752072",
-  appId: "1:342555752072:web:c252ebcd2955896b83113d",
-  measurementId: "G-NL9B8D267F"
-};
-
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const storage = getStorage(app);
-const db = getFirestore(app);
-
-// -------- Detect Page --------
-const currentPage = window.location.pathname.split("/").pop();
-
-// -------- Honeypot Visitor Logging --------
-async function logVisitor(){
-  try{
-    const res = await fetch("https://api.ipify.org?format=json");
-    const data = await res.json();
-
-    await addDoc(collection(db,"visitors"),{
-      ip: data.ip,
-      page: currentPage,
-      time: serverTimestamp(),
-      userAgent: navigator.userAgent
-    });
-  }catch(e){
-    console.log("Visitor log failed", e);
-  }
+/* ===== GENERAL ===== */
+/* ===== BODY & HTML ===== */
+html, body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background: #0a0a0a;  /* داكن */
+    color: #fff;
+    font-family: 'Segoe UI', sans-serif;
 }
 
-logVisitor();
-
-// -------- Function to log any attack --------
-async function logAttack(type, payload=null){
-  try{
-    const res = await fetch("https://api.ipify.org?format=json");
-    const data = await res.json();
-    await addDoc(collection(db,"attacks"),{
-      ip: data.ip,
-      type: type,
-      payload: payload,
-      page: currentPage,
-      time: serverTimestamp(),
-      userAgent: navigator.userAgent
-    });
-
-    // Show instant alert on page if exists
-    const attackAlert = document.getElementById("attackAlert");
-    if(attackAlert){
-      attackAlert.textContent = `New attack detected: ${type} - ${payload || ''}`;
-      setTimeout(()=> attackAlert.textContent="", 5000);
-    }
-  }catch(e){
-    console.log("Attack logging failed", e);
-  }
+/* ===== CONTAINER ===== */
+body {
+    background: #0a0a0a;  /* أو أي داكن تبيه */
+    color: #fff;
+    display: flex;        /* نخليه flex عشان sidebar + main */
+    min-height: 100vh;
+    width: 100%;          /* يملأ العرض كامل */
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;   /* يمنع شريط أفقي */
 }
 
-// -------- Honeypot Fake Links --------
-document.addEventListener("click", e=>{
-  if(e.target.matches(".honeypot-link")){
-    logAttack("Fake Admin Access", e.target.href);
-  }
-});
-
-// -------- Auth Page Logic --------
-if(currentPage === "auth.html"){  
-  const registerCard = document.getElementById('register');
-  const loginCard = document.getElementById('login');
-
-  document.getElementById('showLogin').addEventListener('click', e => {
-    e.preventDefault();
-    registerCard.style.display = 'none';
-    loginCard.style.display = 'block';
-  });
-
-  document.getElementById('showRegister').addEventListener('click', e => {
-    e.preventDefault();
-    registerCard.style.display = 'block';
-    loginCard.style.display = 'none';
-  });
-
-  // -------- Register --------
-  document.getElementById('registerBtn').addEventListener('click', async () => {
-    const email = document.getElementById('regEmail').value;
-    const pass = document.getElementById('regPass').value;
-
-    document.getElementById('regEmailError').textContent = "";
-    document.getElementById('regPassError').textContent = "";
-
-    try{
-      const userCredential = await createUserWithEmailAndPassword(auth, email, pass);
-      await sendEmailVerification(userCredential.user);
-      alert('User registered! Verification email sent.');
-      document.getElementById('regEmail').value = "";
-      document.getElementById('regPass').value = "";
-    }catch(err){
-      if(err.code.includes("auth/email-already-in-use")) document.getElementById('regEmailError').textContent = "Email already in use!";
-      else if(err.code.includes("auth/invalid-email")) document.getElementById('regEmailError').textContent = "Invalid email!";
-      else if(err.code.includes("auth/weak-password")) document.getElementById('regPassError').textContent = "Password should be at least 6 characters!";
-      else alert(err.message);
-    }
-  });
-
-  // -------- Login --------
-  document.getElementById('loginBtn').addEventListener('click', async () => {
-    const email = document.getElementById('logEmail').value;
-    const pass = document.getElementById('logPass').value;
-
-    document.getElementById('logEmailError').textContent = "";
-    document.getElementById('logPassError').textContent = "";
-
-    try{
-      await signInWithEmailAndPassword(auth, email, pass);
-      alert('Logged in!');
-      document.getElementById('logEmail').value = "";
-      document.getElementById('logPass').value = "";
-      window.location.href = "dashboard.html";
-    }catch(err){
-      await logAttack("Failed Login", email);
-
-      if(err.code.includes("auth/user-not-found"))
-        document.getElementById('logEmailError').textContent = "User not found!";
-      else if(err.code.includes("auth/wrong-password"))
-        document.getElementById('logPassError').textContent = "Wrong password!";
-      else alert(err.message);
-    }
-  });
+/* ===== MAIN & SIDEBAR ===== */
+.sidebar {
+    width: 240px;
+    background: #111;
+    display: flex;
+    flex-direction: column;
+    padding: 30px 20px;
 }
 
-// -------- Dashboard Logic --------
-if(currentPage === "dashboard.html"){
-  const userEmailSpan = document.getElementById('userEmail');
-  const dropZone = document.getElementById('dropZone');
-  const fileList = document.getElementById('fileList');
-  const attackList = document.getElementById('attackList');
-
-  onAuthStateChanged(auth, user => {
-    if(user){
-      userEmailSpan.textContent = user.email;
-      listFiles(user.email);
-      showAttacks();
-      showThreatAnalysis();
-    } else {
-      window.location.href = "auth.html";
-    }
-  });
-
-  // Logout
-  document.getElementById('logoutBtn').addEventListener('click', () => {
-    signOut(auth).then(() => window.location.href = "index.html");
-  });
-
-  // Drag & Drop upload
-  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
-  dropZone.addEventListener('dragleave', e => { e.preventDefault(); dropZone.classList.remove('dragover'); });
-  dropZone.addEventListener('drop', e => {
-    e.preventDefault(); dropZone.classList.remove('dragover');
-    uploadFiles(e.dataTransfer.files);
-  });
-
-  document.getElementById('uploadBtn').addEventListener('click', () => {
-    const files = document.getElementById('fileInput').files;
-    uploadFiles(files);
-  });
-
-  // -------- Upload Files --------
-  async function uploadFiles(files){
-    const user = auth.currentUser;
-    if(!user) return alert("Please log in first");
-
-    for(let file of files){
-      try{
-        const storageRef = ref(storage, `${user.email}/${file.name}`);
-        await uploadBytes(storageRef, file);
-
-        await logAttack("File Upload", file.name);
-
-        await addDoc(collection(db, "files"), {
-          userEmail: user.email,
-          fileName: file.name,
-          uploadTime: serverTimestamp()
-        });
-
-        console.log(`File uploaded: ${file.name}`);
-      }catch(err){
-        console.error("Upload failed:", err);
-        alert(`Failed to upload ${file.name}: ${err.message}`);
-      }
-    }
-
-    alert("All files uploaded!");
-    listFiles(user.email);
-  }
-
-  // -------- List Files --------
-  async function listFiles(email){
-    const listRef = ref(storage, `${email}/`);
-    const res = await listAll(listRef);
-    fileList.innerHTML = "";
-
-    for(let itemRef of res.items){
-      const url = await getDownloadURL(itemRef);
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.href = url;
-      a.target = "_blank";
-      a.textContent = itemRef.name;
-      li.appendChild(a);
-
-      if(itemRef.name.match(/\.(jpg|jpeg|png|gif)$/i)){
-        const img = document.createElement('img');
-        img.src = url;
-        li.appendChild(img);
-      }
-      if(itemRef.name.match(/\.(mp4|webm|ogg)$/i)){
-        const vid = document.createElement('video');
-        vid.src = url;
-        vid.controls = true;
-        li.appendChild(vid);
-      }
-
-      fileList.appendChild(li);
-    }
-  }
-
-  // -------- Display attacks --------
-  async function showAttacks(){
-    if(!attackList) return;
-    const q = query(collection(db, "attacks"), orderBy("time", "desc"));
-    onSnapshot(q, snapshot => {
-      attackList.innerHTML = "<h3>Recent Honeypot Attacks</h3>";
-      snapshot.forEach(doc => {
-        const data = doc.data();
-        attackList.innerHTML += `<p>${data.time?.toDate()} - ${data.type} - ${data.payload || ''} - ${data.ip}</p>`;
-      });
-    });
-  }
-
-  // -------- Threat Analysis --------
-  async function showThreatAnalysis(){
-    const analysisDiv = document.getElementById("threatAnalysis");
-    if(!analysisDiv) return;
-
-    const attacksSnapshot = await getDocs(collection(db,"attacks"));
-    let typeCount = {}, ipCount = {};
-
-    attacksSnapshot.forEach(doc=>{
-      const data = doc.data();
-      typeCount[data.type] = (typeCount[data.type] || 0) + 1;
-      ipCount[data.ip] = (ipCount[data.ip] || 0) + 1;
-    });
-
-    let html = "<h3>Threat Analysis</h3><ul>";
-    for(let t in typeCount) html += `<li>${t}: ${typeCount[t]}</li>`;
-    html += "</ul><h4>Top IPs:</h4><ul>";
-    for(let ip in ipCount) html += `<li>${ip}: ${ipCount[ip]}</li>`;
-    html += "</ul>";
-
-    analysisDiv.innerHTML = html;
-  }
+.main {
+    flex: 1;  /* هذا يخلي المحتوى ياخذ كل العرض المتبقي */
+    padding: 30px;
+    min-height: 100vh; /* يضمن أن المحتوى يغطي ارتفاع الشاشة كامل */
 }
+
+/* ===== BUTTONS ===== */
+
+.btn{
+  padding:12px 25px;
+  border:none;
+  border-radius:8px;
+  cursor:pointer;
+  font-weight:bold;
+  transition:.3s;
+  text-decoration:none;
+  display:inline-block;
+}
+
+.btn-neon{
+  background:#00f0ff;
+  color:#000;
+  box-shadow:0 0 10px #00f0ff,0 0 20px #00f0ff;
+}
+
+.btn-neon:hover{
+  box-shadow:0 0 20px #00f0ff,0 0 40px #00f0ff;
+  transform:scale(1.05);
+}
+
+.btn-red{
+  background:#ff004f;
+  color:#fff;
+  box-shadow:0 0 10px #ff004f;
+}
+
+/* ===== LANDING PAGE ===== */
+
+.landing{
+  position:relative;
+  height:100vh;
+  width:100%;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  overflow:hidden;
+}
+
+/* الخلفية الداكنة */
+
+.landing .overlay{
+  position:absolute;
+  top:0;
+  left:0;
+  width:100%;
+  height:100%;
+  background:rgba(0,0,0,0.6);
+  z-index:1;
+}
+
+/* النص في المنتصف */
+
+.landing header{
+  position:relative;
+  z-index:3;
+  max-width:800px;
+  margin:auto;
+  text-align:center;
+}
+
+.landing h1{
+  font-size:4rem;
+  color:#00f0ff;
+  text-shadow:0 0 10px #00f0ff,0 0 20px #00f0ff;
+  animation:glow 2s ease-in-out infinite alternate;
+}
+
+.landing p{
+  font-size:1.3rem;
+  margin-bottom:30px;
+}
+
+/* تأثير اللمعان */
+
+@keyframes glow{
+
+0%{
+text-shadow:0 0 5px #00f0ff,0 0 10px #00f0ff;
+}
+
+50%{
+text-shadow:0 0 25px #00f0ff,0 0 50px #00f0ff;
+}
+
+100%{
+text-shadow:0 0 5px #00f0ff,0 0 10px #00f0ff;
+}
+
+}
+
+/* ===== AUTH PAGE ===== */
+
+.auth-container{
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:40px;
+  margin-top:80px;
+  flex-wrap:wrap;
+}
+
+.auth-card{
+  background:rgba(0,0,0,0.7);
+  padding:30px;
+  border-radius:15px;
+  width:350px;
+  box-shadow:0 0 20px #00f0ff;
+  backdrop-filter:blur(10px);
+  transition:.3s;
+}
+
+.auth-card:hover{
+  transform:translateY(-5px);
+}
+
+.auth-card input{
+  width:100%;
+  padding:12px;
+  margin:10px 0;
+  border-radius:6px;
+  border:none;
+  background:#111;
+  color:#fff;
+}
+
+.auth-card input:focus{
+  border:1px solid #00f0ff;
+  box-shadow:0 0 10px #00f0ff;
+  outline:none;
+}
+
+.error{
+  color:#ff004f;
+  font-size:14px;
+  opacity:0;
+  transition:.3s;
+}
+
+.error.show{
+  opacity:1;
+}
+
+/* ===== DASHBOARD ===== */
+
+.dashboard-container{
+  display:flex;
+  height:100vh;
+}
+
+.sidebar{
+  background:#111;
+  width:220px;
+  padding:20px;
+  display:flex;
+  flex-direction:column;
+  gap:20px;
+}
+
+.sidebar h2{
+  color:#00f0ff;
+}
+
+main{
+  flex:1;
+  padding:30px;
+  overflow-y:auto;
+}
+
+/* ===== FILE GRID ===== */
+
+.grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(150px,1fr));
+  gap:20px;
+}
+
+.grid-item{
+  background:#111;
+  padding:10px;
+  border-radius:10px;
+  box-shadow:0 0 15px #00f0ff;
+  transition:.3s;
+}
+
+.grid-item:hover{
+  transform:translateY(-5px);
+  box-shadow:0 0 25px #00f0ff,0 0 40px #00f0ff;
+}
+
+.grid-item img,
+.grid-item video{
+  width:100%;
+  border-radius:5px;
+}
+
+/* ===== DRAG & DROP ===== */
+
+#dropZone{
+  border:2px dashed #00f0ff;
+  padding:25px;
+  margin:20px auto;
+  border-radius:10px;
+  font-weight:bold;
+  text-align:center;
+  max-width:500px;
+  transition:.3s;
+}
+
+#dropZone.dragover{
+  background:linear-gradient(90deg,#00f0ff,#ff004f);
+  color:#fff;
+}
+#bgCanvas{
+  position:absolute;
+  top:0;
+  left:0;
+  width:100%;
+  height:100%;
+  z-index:0;
+}
+.attacks-container{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(250px,1fr));
+  gap:20px;
+  margin-top:30px;
+}
+
+.attack-card{
+  background:#0f172a;
+  border:1px solid #00ffff44;
+  padding:15px;
+  border-radius:10px;
+  color:white;
+  transition:0.3s;
+  box-shadow:0 0 10px #00ffff22;
+}
+
+.attack-card:hover{
+  transform:translateY(-5px);
+  box-shadow:0 0 20px #00ffff55;
+}
+
+.attack-time{
+  font-size:12px;
+  color:#94a3b8;
+}
+
+.attack-type{
+  color:#ff4d4d;
+  font-weight:bold;
+  margin-top:5px;
+}
+
+.attack-email{
+  margin-top:8px;
+}
+
+.attack-ip{
+  color:#38bdf8;
+  margin-top:5px;
+}
+.attack-grid{
+display:grid;
+grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+gap:20px;
+margin-top:20px;
+}
+
+.attack-card{
+background:#111;
+border:1px solid #00ffff55;
+border-radius:10px;
+padding:15px;
+color:white;
+box-shadow:0 0 10px #00ffff33;
+font-size:14px;
+}
+
+.attack-card p{
+margin:5px 0;
+}
+/* Reset */
+* { margin:0; padding:0; box-sizing:border-box; font-family:'Segoe UI', sans-serif; }
+
+/* Body */
+body { 
+    display:flex; 
+    min-height:100vh; 
+    background:#0a0a0a;  /* داكن */
+    color:#fff;           /* نص أبيض */
+    font-family:'Segoe UI', sans-serif;
+}
+/* Sidebar */
+.sidebar {
+    width:240px; 
+    background:#111; 
+    color:white; 
+    display:flex; 
+    flex-direction:column; 
+    padding:30px 20px;
+    border-right:1px solid #00ffff33;
+}
+
+.sidebar h2 {
+    margin-bottom:30px; 
+    font-size:22px; 
+    text-align:center; 
+    color:#00f0ff; /* لون نيون */
+}
+
+.sidebar a {
+    color:white; 
+    text-decoration:none; 
+    padding:12px 15px; 
+    margin-bottom:10px; 
+    border-radius:8px;
+    transition:0.3s; 
+    display:block; 
+    font-weight:500;
+}
+.sidebar a:hover { 
+    background:#222; 
+}
+.sidebar h2 { margin-bottom:30px; font-size:22px; text-align:center; color:#00a8ff; }
+.sidebar a {
+  color:white; text-decoration:none; padding:12px 15px; margin-bottom:10px; border-radius:8px;
+  transition:0.3s; display:block; font-weight:500;
+}
+.sidebar a:hover { background:#485460; }
+
+/* Main content */
+.main { 
+    flex:1; 
+    padding:30px; 
+}
+
+.card {
+    background:#111; 
+    padding:20px; 
+    border-radius:12px; 
+    margin-bottom:20px;
+    box-shadow:0 4px 10px #00f0ff33;
+    transition:0.3s;
+}
+.card:hover { 
+    transform: translateY(-3px); 
+    box-shadow:0 6px 12px #00f0ff55;
+}
+
+.main h2 { 
+    margin-bottom:20px; 
+    color:#00f0ff; 
+}
+
+/* Buttons */
+button {
+    background:#00f0ff; 
+    color:#000; 
+    border:none; 
+    padding:10px 18px; 
+    border-radius:6px;
+    cursor:pointer; 
+    font-weight:500; 
+    transition:0.3s; 
+    margin:5px 0;
+}
+button:hover { 
+    background:#00c8e0; 
+}
+
+a { 
+    color:#00f0ff; 
+    text-decoration:none; 
+}
+a:hover { 
+    text-decoration:underline; 
+}
+
+/* Lists / Grid */
+ul { list-style:none; display:grid; grid-template-columns: repeat(auto-fill,minmax(200px,1fr)); gap:15px; }
+li { background:#f1f2f6; padding:10px; border-radius:8px; text-align:center; transition:0.2s; }
+li:hover { background:#dcdde1; }
+
+a { color:#2f3640; text-decoration:none; font-weight:500; }
+a:hover { text-decoration:underline; }
