@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Dashboard - Secure Cloud Honeypot</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <div class="dashboard-container">
+    <aside class="sidebar">
+      <h2>SC-Honeypot</h2>
+
+      <a href="dashboard.html">Dashboard</a>
+      <a href="admin.html">Admin</a>
+      <a href="fakeadmin.html">Fake Admin</a>
+      <a href="config.html">Config</a>
+      <a href="secret.html">Secret Folder</a>
+
+      <button id="logoutBtn" class="btn btn-red" style="margin-top:20px;">Logout</button>
+    </aside>
+
+    <main class="main">
+      <h2 style="text-align:center; margin-bottom:25px;">Recent Honeypot Attacks</h2>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <h3>Total Attacks</h3>
+          <p id="totalAttacks">0</p>
+        </div>
+
+        <div class="stat-card">
+          <h3>Failed Logins</h3>
+          <p id="failedLogins">0</p>
+        </div>
+
+        <div class="stat-card">
+          <h3>Fake Admin Access</h3>
+          <p id="fakeAdminCount">0</p>
+        </div>
+
+        <div class="stat-card">
+          <h3>Secret Folder Access</h3>
+          <p id="secretCount">0</p>
+        </div>
+
+        <div class="stat-card">
+          <h3>Configuration Access</h3>
+          <p id="configCount">0</p>
+        </div>
+      </div>
+
+      <div id="attacksContainer" class="attacks-container"></div>
+    </main>
+  </div>
+
+  <div class="admin-links">
+  <h3>Fake Admin Access</h3>
+  <a href="fakeadmin.html">Admin Panel</a>
+  <a href="config.html">Configuration</a>
+  <a href="secret.html">Secret Folder</a>
+</div>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import {
+      getAuth,
+      signOut,
+      onAuthStateChanged
+    } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+    import {
+      getFirestore,
+      collection,
+      query,
+      orderBy,
+      onSnapshot
+    } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAQhIU82AAaZfj7F4vTP_hndU2WGd7cwsM",
+      authDomain: "cloud-honeypot-system-615c8.firebaseapp.com",
+      projectId: "cloud-honeypot-system-615c8",
+      storageBucket: "cloud-honeypot-system-615c8.firebasestorage.app",
+      messagingSenderId: "342555752072",
+      appId: "1:342555752072:web:c252ebcd2955896b83113d",
+      measurementId: "G-NL9B8D267F"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    const logoutBtn = document.getElementById("logoutBtn");
+    const attacksContainer = document.getElementById("attacksContainer");
+
+    const totalAttacks = document.getElementById("totalAttacks");
+    const failedLogins = document.getElementById("failedLogins");
+    const fakeAdminCount = document.getElementById("fakeAdminCount");
+    const secretCount = document.getElementById("secretCount");
+    const configCount = document.getElementById("configCount");
+
+    logoutBtn.addEventListener("click", async () => {
+      await signOut(auth);
+      window.location.href = "auth.html";
+    });
+
+    onAuthStateChanged(auth, (user) => {
+      if (!user) {
+        window.location.href = "auth.html";
+        return;
+      }
+    });
+
+    function formatTime(timestamp) {
+      if (!timestamp) return "Unknown";
+      try {
+        const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
+        return date.toLocaleString();
+      } catch {
+        return "Unknown";
+      }
+    }
+
+    const q = query(collection(db, "attacks"), orderBy("time", "desc"));
+
+    onSnapshot(q, (snapshot) => {
+      attacksContainer.innerHTML = "";
+
+      let total = 0;
+      let failed = 0;
+      let fakeAdmin = 0;
+      let secret = 0;
+      let config = 0;
+
+      if (snapshot.empty) {
+        attacksContainer.innerHTML = "<p>No attack logs yet.</p>";
+        totalAttacks.textContent = "0";
+        failedLogins.textContent = "0";
+        fakeAdminCount.textContent = "0";
+        secretCount.textContent = "0";
+        configCount.textContent = "0";
+        return;
+      }
+
+      snapshot.forEach((doc) => {
+        const data = doc.data();
+        total++;
+
+        if (data.type === "Failed Login") failed++;
+        if (data.type === "Fake Admin Access") fakeAdmin++;
+        if (data.type === "Secret Folder Access") secret++;
+        if (data.type === "Configuration Access") config++;
+
+        const card = document.createElement("div");
+        card.className = "attack-card";
+
+        card.innerHTML = `
+          <p><strong>Time:</strong> ${formatTime(data.time)}</p>
+          <p><strong>Type:</strong> ${data.type || "-"}</p>
+          <p><strong>Payload:</strong> ${data.payload || "-"}</p>
+          <p><strong>IP:</strong> ${data.ip || "-"}</p>
+          <p><strong>Country:</strong> ${data.country || "-"}</p>
+          <p><strong>City:</strong> ${data.city || "-"}</p>
+          <p><strong>Browser:</strong> ${data.browser || "-"}</p>
+          <p><strong>OS:</strong> ${data.os || "-"}</p>
+          <p><strong>Device:</strong> ${data.device || "-"}</p>
+          <p><strong>Page:</strong> ${data.page || "-"}</p>
+        `;
+
+        attacksContainer.appendChild(card);
+      });
+
+      totalAttacks.textContent = total;
+      failedLogins.textContent = failed;
+      fakeAdminCount.textContent = fakeAdmin;
+      secretCount.textContent = secret;
+      configCount.textContent = config;
+    });
+  </script>
+</body>
+</html>
